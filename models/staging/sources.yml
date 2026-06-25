@@ -1,0 +1,30 @@
+version: 2
+
+sources:
+  - name: raw_streamcart
+    database: streamcart
+    schema: raw_streamcart
+
+    tables:
+      - name: raw_orders
+        description: Raw order events.
+        config:
+          loaded_at_field: _loaded_at
+          freshness:
+            warn_after: {count: 12, period: hour}
+            error_after: {count: 24, period: hour}
+        columns:
+          - name: data
+            description: Raw JSON payload.
+          - name: _loaded_at
+            description: Load timestamp.
+          - name: _source
+            description: Source system.
+
+      - name: raw_products
+        description: Raw product catalogue.
+        columns:
+          - name: data
+            description: Raw JSON payload.
+          - name: _loaded_at
+            description: Load timestamp.

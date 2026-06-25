@@ -1,0 +1,179 @@
+version: 2
+
+models:
+  - name: stg_orders
+    description: Cleaned and deduplicated order line items with standardized fields.
+
+    columns:
+      - name: event_id
+        description: Unique identifier for each order event.
+        data_tests:
+          - unique
+          - not_null
+
+      - name: event_type
+        description: Normalized order event type.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['order_placed', 'order_cancelled', 'add_to_cart', 'checkout', 'page_view']
+
+      - name: occurred_at
+        description: Timestamp when the event occurred.
+
+      - name: customer_id
+        description: Unique customer identifier.
+        data_tests:
+          - not_null
+
+      - name: customer_name
+        description: Customer name (masked outside production).
+
+      - name: email
+        description: Customer email (hashed outside production).
+        data_tests:
+          - dbt_expectations.expect_column_values_to_match_regex:
+              config:
+                enabled: "{{ target.name == 'prod' }}"
+              arguments:
+                regex: '^[a-z0-9._%+-]+@[a-z0-9.-]+[.][a-z]{2,}$'
+
+      - name: phone
+        description: Standardized 10-digit phone number.
+
+      - name: customer_tier
+        description: Customer loyalty tier.
+
+      - name: city
+        description: Customer city.
+
+      - name: country_code
+        description: Customer country code.
+
+      - name: order_id
+        description: Unique order identifier.
+
+      - name: channel
+        description: Sales channel in snake_case.
+
+      - name: order_date
+        description: Date the order was placed.
+
+      - name: currency_code
+        description: ISO currency code.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['INR', 'USD', 'GBP', 'AED', 'EUR']
+          - valid_currency
+
+      - name: order_total
+        description: Cleaned total order amount.
+
+      - name: product_id
+        description: Product identifier.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_products')
+                field: product_id
+
+      - name: quantity
+        description: Quantity ordered.
+        data_tests:
+          - not_null
+
+      - name: unit_price
+        description: Cleaned unit price.
+
+      - name: discount_pct
+        description: Discount percentage (maximum 60%).
+
+      - name: payment_method
+        description: Standardized payment method.
+
+      - name: payment_status
+        description: Payment status.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['success', 'failed', 'pending']
+
+      - name: gross_amount
+        description: Quantity multiplied by unit price.
+
+      - name: net_amount
+        description: Gross amount after discount.
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 0
+                max_value: 1000000
+
+  - name: stg_products
+    description: Cleaned and deduplicated product catalogue with derived metrics.
+
+    columns:
+      - name: product_id
+        description: Unique product identifier.
+        data_tests:
+          - unique
+          - not_null
+
+      - name: product_name
+        description: Standardized product name.
+
+      - name: category
+        description: Product category.
+
+      - name: sub_category
+        description: Product sub-category.
+
+      - name: brand
+        description: Product brand.
+
+      - name: is_available
+        description: Product availability flag.
+
+      - name: tags
+        description: Comma-separated product tags.
+
+      - name: weight_kg
+        description: Product weight in kilograms.
+
+      - name: warranty_years
+        description: Warranty period in years.
+
+      - name: cost_price
+        description: Product cost price.
+
+      - name: list_price
+        description: Product selling price.
+
+      - name: qty_on_hand
+        description: Current stock quantity.
+
+      - name: reorder_level
+        description: Stock reorder threshold.
+
+      - name: warehouse_code
+        description: Warehouse identifier.
+
+      - name: margin_pct
+        description: Product margin percentage.
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 0
+                max_value: 100
+
+      - name: is_low_stock
+        description: Indicates whether stock is below the reorder level.
+
+    data_tests:
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "list_price >= cost_price"
+
+  - name: stg_orders_raw_preview
+    description: Preview of raw orders using dbt_utils.star().

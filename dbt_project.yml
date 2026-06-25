@@ -1,0 +1,68 @@
+
+# Name your project! Project names should contain only lowercase characters
+# and underscores. A good package name should reflect your organization's
+# name or the intended use of these models
+config-version: 2
+name: 'STREAMCART_DBT'
+version: '1.0.0'
+
+# This setting configures which "profile" dbt uses for this project.
+profile: 'STREAMCART_DBT'
+
+# These configurations specify where dbt should look for different types of files.
+# The `model-paths` config, for example, states that models in this project can be
+# found in the "models/" directory. You probably won't need to change these!
+model-paths: ["models"]
+analysis-paths: ["analyses"]
+test-paths: ["tests"]
+seed-paths: ["seeds"]
+macro-paths: ["macros"]
+snapshot-paths: ["snapshots"]
+
+clean-targets:         # directories to be removed by `dbt clean`
+  - "target"
+  - "dbt_packages"
+
+
+# Configuring models
+# Full documentation: https://docs.getdbt.com/docs/configuring-models
+
+# In this example config, we tell dbt to build all models in the example/
+# directory as views. These settings can be overridden in the individual model
+# files using the `{{ config(...) }}` macro.
+models:
+  STREAMCART_DBT:
+    staging:
+      +materialized: view
+    intermediate:
+      +materialized: ephemeral
+    marts:
+      +materialized: table
+
+seeds:
+  STREAMCART_DBT:
+
+    channel_mapping:
+      +column_types:
+        channel_code: varchar(20)
+        channel_label: varchar(50)
+        channel_group: varchar(50)
+        is_digital: boolean
+
+    country_config:
+      +column_types:
+        country_code: varchar(2)
+        country_name: varchar(100)
+        region: varchar(50)
+        currency_default: varchar(10)
+        tax_rate_pct: float
+
+
+# hook
+
+on-run-start:
+  - "create table if not exists {{ target.schema }}.dbt_run_log (run_id varchar, started_at timestamp, target_name varchar)"
+  - "insert into {{ target.schema }}.dbt_run_log values ('{{ invocation_id }}', '{{ run_started_at }}', '{{ target.name }}')"
+ 
+on-run-end:
+  - "grant select on all tables in schema {{ target.schema }} to role reporting_role"

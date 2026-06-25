@@ -1,0 +1,123 @@
+version: 2
+
+models:
+  - name: dim_customers
+    description: '{{ doc("streamcart_pipeline") }} KPI 1: one row per customer_id, with order aggregates, segmentation, and country context joined from the country_config seed.'
+    config:
+      meta:
+        owner: 'data-eng@streamcart.com'
+        contains_pii: true
+        refresh_frequency: 'daily'
+    columns:
+      - name: customer_id
+        description: Unique identifier for the customer. Grain key for this model.
+      - name: customer_name
+        description: Customer display name (masked outside prod, per J1 PII masking).
+      - name: email
+        description: Customer email address (masked outside prod, per J1 PII masking).
+      - name: phone
+        description: Customer phone number.
+      - name: customer_tier
+        description: Customer loyalty tier.
+      - name: city
+        description: Customer's city.
+      - name: country_code
+        description: Customer's ISO country code.
+      - name: total_orders
+        description: Count of distinct successful orders placed by this customer.
+      - name: total_gross_revenue
+        description: Sum of gross_amount across this customer's successful orders.
+      - name: total_net_revenue
+        description: Sum of net_amount across this customer's successful orders.
+      - name: avg_order_value
+        description: total_net_revenue divided by total_orders (NULL-safe via dbt_utils.safe_divide), rounded to 2dp.
+        data_tests:
+          - dbt_expectations.expect_column_mean_to_be_between:
+              arguments:
+                min_value: 0
+                max_value: 100000
+      - name: customer_segment
+        description: "Tier label based on total_orders: Platinum (>=10), Gold (>=5), Silver (>=2), Bronze (else)."
+      - name: days_since_last_order
+        description: Number of days between today and this customer's most recent order_date.
+      - name: country_name
+        description: Full country name, joined from the country_config seed on country_code.
+      - name: region
+        description: Geographic region, joined from the country_config seed on country_code.
+      - name: currency_default
+        description: Default currency for this country, joined from the country_config seed on country_code.
+
+  - name: fct_orders
+    description: >
+      KPI 2: one row per order line item, enriched with product
+      attributes (joined from stg_products via int_orders_enriched)
+      and channel labels (joined from the channel_mapping seed).
+      Materialized incrementally, clustered by order_date.
+    config:
+      meta:
+        owner: 'data-eng@streamcart.com'
+        contains_pii: true
+        refresh_frequency: 'daily'
+    data_tests:
+      - dbt_expectations.expect_table_row_count_to_be_between:
+          arguments:
+            min_value: 1000
+    columns:
+      - name: order_line_key
+        description: Surrogate key generated via dbt_utils.generate_surrogate_key(['order_id', 'product_id']). Unique key for incremental merge.
+      - name: event_id
+        description: Identifier of the source order event.
+      - name: order_id
+        description: Identifier of the parent order.
+      - name: customer_id
+        description: Identifier of the customer who placed the order.
+      - name: product_id
+        description: Identifier of the product in this line item.
+      - name: order_date
+        description: Date the order was placed. Cluster key for this table.
+      - name: channel
+        description: Raw sales channel code (mobile_app, web, partner_api).
+      - name: currency_code
+        description: ISO currency code the order was placed in.
+      - name: payment_method
+        description: Payment method used for this order.
+      - name: payment_status
+        description: Outcome of the payment attempt.
+      - name: quantity
+        description: Quantity of the product ordered in this line item.
+      - name: unit_price
+        description: Per-unit price for this line item.
+      - name: discount_pct
+        description: Discount percentage applied to this line item (capped at 60).
+      - name: gross_amount
+        description: quantity * unit_price.
+      - name: net_amount
+        description: gross_amount after discount is applied.
+      - name: customer_name
+        description: Customer display name (masked outside prod).
+      - name: customer_tier
+        description: Customer loyalty tier.
+      - name: city
+        description: Customer's city.
+      - name: product_name
+        description: Product display name, joined from stg_products.
+      - name: category
+        description: Product category, joined from stg_products.
+      - name: sub_category
+        description: Product sub-category, joined from stg_products.
+      - name: brand
+        description: Product brand, joined from stg_products.
+      - name: margin_pct
+        description: Product margin percentage, joined from stg_products.
+      - name: is_low_stock
+        description: Whether the product is currently below its reorder threshold, joined from stg_products.
+      - name: channel_label
+        description: Human-readable channel label, joined from the channel_mapping seed.
+      - name: channel_group
+        description: Channel grouping (Owned/Partner/Physical), joined from the channel_mapping seed.
+      - name: effective_margin_pct
+        description: >
+          Conditional column (J4): margin_pct adjusted for this line
+          item's discount. Only present in the compiled SQL -- and
+          therefore only exists as a column in this table -- when the
+          model is run with --vars '{show_margin: true}'.
